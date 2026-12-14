@@ -8,13 +8,25 @@ import (
 	"strconv"
 )
 
-// LibraryType filters a library listing by content kind.
+// LibraryType filters a library listing: the site's library sections, in
+// two groups.
 type LibraryType string
 
 const (
-	LibraryTypeAll    LibraryType = "all"
+	// By source, an item's Source: all, torrents (neither an upload nor a
+	// link), uploads, links (clips among them).
+	LibraryTypeAll      LibraryType = "all"
+	LibraryTypeTorrents LibraryType = "torrents"
+	LibraryTypeUploads  LibraryType = "uploads"
+	LibraryTypeLinks    LibraryType = "links"
+	// By media, an item's Media: every item is in exactly one of them.
+	// LibraryTypeOther is everything that is neither a clip nor a film nor a
+	// show, and never narrows for as long as /v1 lasts: a media value added
+	// later is listed under it.
 	LibraryTypeMovies LibraryType = "movies"
 	LibraryTypeSeries LibraryType = "series"
+	LibraryTypeClips  LibraryType = "clips"
+	LibraryTypeOther  LibraryType = "other"
 )
 
 // LibrarySort orders a library listing.
@@ -46,6 +58,11 @@ type LibraryListOptions struct {
 	Sort LibrarySort // default recent
 	// Watched filters by watched state (movies/series sections only).
 	Watched LibraryWatched // default all
+	// Collection narrows any Type to the items of one of the account's
+	// collections (its id); with it, LibrarySortRecent orders by when an item
+	// was put in the collection. An id that is not one of the account's
+	// collections is a not_found error.
+	Collection string
 	// Limit is the page size; 0 keeps the server default (100, max 1000).
 	Limit  int
 	Offset int
@@ -65,6 +82,11 @@ func (c *Client) LibraryList(ctx context.Context, o LibraryListOptions) (*Librar
 	}
 	if o.Watched != "" && o.Watched != LibraryWatchedAll {
 		q.Set("watched", string(o.Watched))
+	}
+	// Only when set: the server reads a present but empty collection= as an
+	// unknown collection (404), not as the whole library.
+	if o.Collection != "" {
+		q.Set("collection", o.Collection)
 	}
 	if o.Limit > 0 {
 		q.Set("limit", strconv.Itoa(o.Limit))

@@ -25,6 +25,7 @@ import (
 	"time"
 
 	ra "github.com/webtor-io/rest-api/services"
+	"github.com/webtor-io/web-ui/models"
 	libapi "github.com/webtor-io/web-ui/services/libapi"
 
 	webtor "github.com/webtor-io/api-sdk-go"
@@ -170,20 +171,76 @@ func TestExportResponse(t *testing.T) {
 func TestLibraryTypes(t *testing.T) {
 	added := time.Date(2026, 1, 2, 15, 4, 5, 0, time.UTC)
 	roundTrip(t, "LibraryItem", libapi.LibraryItem{
-		ResourceID: "08ada5a7a6183aae1e09d831df6748d566095a10",
-		Name:       "Sintel",
-		Size:       734003200,
-		FilesCount: 3,
-		AddedAt:    added,
+		ResourceID:  "08ada5a7a6183aae1e09d831df6748d566095a10",
+		Name:        "movie.mkv",
+		Size:        734003200,
+		FilesCount:  3,
+		AddedAt:     added,
+		Source:      libapi.SourceTorrent,
+		Media:       models.MediaMovie,
+		Collections: []string{"6ba7b810-9dad-11d1-80b4-00c04fd430c8"},
 	}, &webtor.LibraryItem{})
 	roundTrip(t, "LibraryListResponse", libapi.LibraryListResponse{
-		Items:  []libapi.LibraryItem{{ResourceID: "x", Name: "n", AddedAt: added}},
-		Count:  42,
-		Limit:  100,
-		Offset: 0,
-		Type:   "all",
-		Sort:   "recent",
+		Items:      []libapi.LibraryItem{{ResourceID: "x", Name: "n", AddedAt: added, Collections: []string{}}},
+		Count:      42,
+		Limit:      100,
+		Offset:     0,
+		Type:       libapi.LibraryTypeMovies,
+		Sort:       "recent",
+		Watched:    "unwatched",
+		Collection: "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
 	}, &webtor.LibraryListResponse{})
+}
+
+func TestCollectionTypes(t *testing.T) {
+	col := libapi.Collection{
+		ID:         "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+		Name:       "Kids",
+		ItemsCount: 12,
+		CreatedAt:  time.Date(2026, 1, 2, 15, 4, 5, 0, time.UTC),
+	}
+	roundTrip(t, "Collection", col, &webtor.Collection{})
+	roundTrip(t, "CollectionListResponse", libapi.CollectionListResponse{
+		Items: []libapi.Collection{col},
+		Count: 1,
+	}, &webtor.CollectionListResponse{})
+	roundTrip(t, "CollectionItemsResponse", libapi.CollectionItemsResponse{
+		Added:        2,
+		ItemsCount:   14,
+		NotInLibrary: []string{"08ada5a7a6183aae1e09d831df6748d566095a10"},
+	}, &webtor.CollectionItemsResponse{})
+	// Empty, never null: an omitempty would drop it.
+	roundTrip(t, "CollectionItemsResponse all in library", libapi.CollectionItemsResponse{
+		Added:        1,
+		ItemsCount:   1,
+		NotInLibrary: []string{},
+	}, &webtor.CollectionItemsResponse{})
+}
+
+// TestLibraryValues pins the SDK's copies of the filter and label values: a
+// type the server does not know is a 400.
+func TestLibraryValues(t *testing.T) {
+	for _, tc := range []struct{ sdk, upstream string }{
+		{string(webtor.LibraryTypeAll), libapi.LibraryTypeAll},
+		{string(webtor.LibraryTypeTorrents), libapi.LibraryTypeTorrents},
+		{string(webtor.LibraryTypeUploads), libapi.LibraryTypeUploads},
+		{string(webtor.LibraryTypeLinks), libapi.LibraryTypeLinks},
+		{string(webtor.LibraryTypeMovies), libapi.LibraryTypeMovies},
+		{string(webtor.LibraryTypeSeries), libapi.LibraryTypeSeries},
+		{string(webtor.LibraryTypeClips), libapi.LibraryTypeClips},
+		{string(webtor.LibraryTypeOther), libapi.LibraryTypeOther},
+		{webtor.SourceTorrent, libapi.SourceTorrent},
+		{webtor.SourceUpload, libapi.SourceUpload},
+		{webtor.SourceLink, libapi.SourceLink},
+		{webtor.MediaMovie, models.MediaMovie},
+		{webtor.MediaSeries, models.MediaSeries},
+		{webtor.MediaClip, models.MediaClip},
+		{webtor.MediaOther, models.MediaOther},
+	} {
+		if tc.sdk != tc.upstream {
+			t.Errorf("sdk %q, upstream %q", tc.sdk, tc.upstream)
+		}
+	}
 }
 
 func TestVaultTypes(t *testing.T) {
