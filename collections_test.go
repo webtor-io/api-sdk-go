@@ -148,6 +148,37 @@ func TestCollectionRemoveNotFound(t *testing.T) {
 // An id with a slash stays one path segment, escaped once: the server
 // unescapes a segment once, so "../library/<hash>" reaches it as that id, and
 // a twice-escaped one would reach it as "..%2Flibrary%2F<hash>".
+// An id that is empty, "." or ".." never reaches the wire: behind a proxy
+// that resolves dot segments, removing item ".." would delete the collection.
+func TestDotAndEmptyIDsAreRefused(t *testing.T) {
+	var sent []string
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent = append(sent, r.Method+" "+r.URL.EscapedPath())
+		w.WriteHeader(http.StatusNoContent)
+	}), func(base string) (Backend, error) { return WebUI("k", WithWebUIBaseURL(base+"/v1")) })
+	ctx := context.Background()
+	for name, call := range map[string]func() error{
+		"remove ..":     func() error { return c.CollectionRemove(ctx, kidsID, "..") },
+		"remove .":      func() error { return c.CollectionRemove(ctx, kidsID, ".") },
+		"remove in ..":  func() error { return c.CollectionRemove(ctx, "..", itemHash) },
+		"remove in ''":  func() error { return c.CollectionRemove(ctx, "", itemHash) },
+		"add to ''":     func() error { _, err := c.CollectionAdd(ctx, "", itemHash); return err },
+		"delete ..":     func() error { return c.CollectionDelete(ctx, "..") },
+		"library rm ..": func() error { return c.LibraryRemove(ctx, "..") },
+	} {
+		if err := call(); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	if len(sent) != 0 {
+		t.Errorf("sent %v, want nothing", sent)
+	}
+	// A real id still goes out.
+	if err := c.CollectionRemove(ctx, kidsID, itemHash); err != nil || len(sent) != 1 {
+		t.Errorf("valid remove: err %v, sent %v", err, sent)
+	}
+}
+
 func TestCollectionIDsArePathEscaped(t *testing.T) {
 	const evil = "../library/" + itemHash
 	const seg = "..%2Flibrary%2F" + itemHash
