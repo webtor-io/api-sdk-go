@@ -21,7 +21,7 @@ url, _ := resp.DownloadURL() // short-lived, self-authorizing — use immediatel
 
 | Constructor | Deployment | Auth | Surface |
 |---|---|---|---|
-| `WebUI(apiKey)` | `https://api.webtor.io/v1` (paid plans) | `Authorization: Bearer` | resources + library, vault, profile, device flow |
+| `WebUI(apiKey)` | `https://api.webtor.io/v1` (paid plans) | `Authorization: Bearer` | resources + library, collections, vault, profile, device flow |
 | `RapidAPI(key)` | `https://webtor.p.rapidapi.com` | `X-RapidAPI-Key` | resources |
 | `Direct(baseURL)` | your own [self-hosted](https://github.com/webtor-io/self-hosted) rest-api | optional pass-through | resources |
 
@@ -47,6 +47,42 @@ offers; unsupported calls fail fast with a `*CapabilityError`.
 
 More runnable examples in [`examples/`](examples/). The wire types are pinned
 to the upstream services by the [`conformance/`](conformance/) test module.
+
+## Library sections and collections
+
+`LibraryListOptions.Type` takes the library's sections, in two groups (web-ui
+backend):
+
+| Group | `LibraryType*` | Item field |
+|---|---|---|
+| Source | `All`, `Torrents`, `Uploads`, `Links` (clips are links) | `LibraryItem.Source`: `SourceTorrent`, `SourceUpload`, `SourceLink` |
+| Media, every item in exactly one | `Movies`, `Series`, `Clips`, `Other` | `LibraryItem.Media`: `MediaMovie`, `MediaSeries`, `MediaClip`, `MediaOther` |
+
+**Both value sets are open. Read a `Media` you do not know as `MediaOther`.**
+The server promises that `LibraryTypeOther` never narrows for as long as `/v1`
+lasts: a later kind (audio, say) arrives as a new `Media` value and is still
+listed under `LibraryTypeOther`. An empty `Source` means a server that predates
+sections.
+
+A collection is a private, flat, named set of library items; an item may be in
+any number of them, and `LibraryItem.Collections` lists the ids of those holding
+it (`[]` when none).
+
+```go
+kids, _ := c.CollectionCreate(ctx, "Kids") // idempotent by name, any case
+res, _ := c.CollectionAdd(ctx, kids.ID, id1, id2) // 1–1000 ids per call
+// res.NotInLibrary: ids not in the library, nothing done with them
+page, _ := c.LibraryList(ctx, webtor.LibraryListOptions{
+    Type: webtor.LibraryTypeMovies, Collection: kids.ID,
+})
+```
+
+`CollectionList`, `CollectionRename`, `CollectionDelete` and `CollectionRemove`
+complete the set. Deleting a collection or taking an item out of one never
+touches the library. `CollectionRemove` is not idempotent (not in the collection
+→ `not_found`), as `LibraryRemove` is not. An id that is not one of your
+collections is `not_found` everywhere, `LibraryList` with `Collection` included.
+An account has 100 collections at most; a new one past that is `conflict`.
 
 ## Private torrents
 

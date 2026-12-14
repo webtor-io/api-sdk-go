@@ -302,6 +302,19 @@ func TestCapabilityGating(t *testing.T) {
 	if _, err := c.Profile(context.Background()); !errors.As(err, &ce) {
 		t.Errorf("Profile err = %v", err)
 	}
+	ctx := context.Background()
+	for name, call := range map[string]func() error{
+		"CollectionList":   func() error { _, err := c.CollectionList(ctx); return err },
+		"CollectionCreate": func() error { _, err := c.CollectionCreate(ctx, "Kids"); return err },
+		"CollectionRename": func() error { _, err := c.CollectionRename(ctx, "id", "Kids"); return err },
+		"CollectionDelete": func() error { return c.CollectionDelete(ctx, "id") },
+		"CollectionAdd":    func() error { _, err := c.CollectionAdd(ctx, "id", itemHash); return err },
+		"CollectionRemove": func() error { return c.CollectionRemove(ctx, "id", itemHash) },
+	} {
+		if err := call(); !errors.As(err, &ce) || ce.Capability != CapLibrary {
+			t.Errorf("%s err = %v, want CapabilityError(library)", name, err)
+		}
+	}
 }
 
 // --- retry behavior ---

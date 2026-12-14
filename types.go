@@ -7,8 +7,8 @@ import "time"
 //   - github.com/webtor-io/rest-api services (ResourceResponse, ListItem,
 //     ListResponse, ExportResponse and friends) — served verbatim by every
 //     backend;
-//   - github.com/webtor-io/web-ui services/libapi (Library*, Vault*, Profile*,
-//     Device*) — served only by the web-ui backend.
+//   - github.com/webtor-io/web-ui services/libapi (Library*, Collection*,
+//     Vault*, Profile*, Device*) — served only by the web-ui backend.
 //
 // They are copies, not imports: importing those modules would drag gin and
 // client-go into every consumer's build. The conformance sub-module
@@ -162,6 +162,25 @@ func (r *ExportResponse) Cached() bool {
 	return !stat
 }
 
+// LibraryItem.Source values: where an item came from, by its id. An open
+// set.
+const (
+	SourceTorrent = "torrent"
+	SourceUpload  = "upload"
+	// SourceLink: a link, clips among them.
+	SourceLink = "link"
+)
+
+// LibraryItem.Media values: the one media section an item is in. An open
+// set: read a value you do not know as MediaOther (a later "audio" arrives
+// as a new value and stays listed under LibraryTypeOther).
+const (
+	MediaMovie  = "movie"
+	MediaSeries = "series"
+	MediaClip   = "clip"
+	MediaOther  = "other"
+)
+
 // LibraryItem is a torrent saved to the account's library (web-ui only).
 type LibraryItem struct {
 	ResourceID string    `json:"resource_id"`
@@ -169,6 +188,18 @@ type LibraryItem struct {
 	Size       int64     `json:"size"`
 	FilesCount int       `json:"files_count"`
 	AddedAt    time.Time `json:"added_at"`
+	// Source is one of the Source* values; the item is listed under the
+	// matching type (torrent: LibraryTypeTorrents, and so on). Empty from a
+	// server that predates library sections.
+	Source string `json:"source"`
+	// Media is one of the Media* values; the item is listed under the
+	// matching type (movie: LibraryTypeMovies, and so on). Read an unknown
+	// value as MediaOther.
+	Media string `json:"media"`
+	// Collections are the ids of the account's collections holding the item,
+	// ordered by their names; empty, never nil, when none does (nil from a
+	// server that predates collections).
+	Collections []string `json:"collections"`
 }
 
 // LibraryListResponse is one page of the account's library.
@@ -181,6 +212,37 @@ type LibraryListResponse struct {
 	Sort   string        `json:"sort"`
 	// Watched echoes the applied watched filter; empty when not filtering.
 	Watched string `json:"watched,omitempty"`
+	// Collection echoes the collection the list is narrowed to; empty when
+	// not filtering.
+	Collection string `json:"collection,omitempty"`
+}
+
+// Collection is one of the account's collections: a private, flat, named set
+// of library items. An item may be in any number of collections; taking it
+// out of one, or deleting the collection, never takes it out of the library.
+type Collection struct {
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	ItemsCount int       `json:"items_count"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// CollectionListResponse lists every collection of the account (100 at
+// most, so no paging), by name regardless of case.
+type CollectionListResponse struct {
+	Items []Collection `json:"items"`
+	Count int          `json:"items_count"`
+}
+
+// CollectionItemsResponse says what CollectionAdd did.
+type CollectionItemsResponse struct {
+	// Added is how many items were not in the collection yet.
+	Added int `json:"added"`
+	// ItemsCount is how many items the collection holds now.
+	ItemsCount int `json:"items_count"`
+	// NotInLibrary are the ids sent that are not in the library, in the
+	// order sent: nothing was done with them. Add them with LibraryAdd first.
+	NotInLibrary []string `json:"not_in_library"`
 }
 
 // VaultPoints is the account's Vault point balance. Total and Available are

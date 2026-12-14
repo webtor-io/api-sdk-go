@@ -14,7 +14,7 @@ import (
 )
 
 // Version of the SDK, used in the default User-Agent.
-const Version = "0.5.0"
+const Version = "0.6.0"
 
 // Client talks to a webtor API backend. Construct with New; the zero value is
 // not usable. All methods are safe for concurrent use.
@@ -115,8 +115,29 @@ func (c *Client) doRaw(ctx context.Context, req apiRequest) ([]byte, error) {
 		defer cancel()
 	}
 
+	// url.PathEscape leaves "." and ".." as they are, and a proxy that
+	// resolves dot segments would turn DELETE collections/C/items/.. into
+	// DELETE collections/C; an empty id makes "//", which a proxy may merge,
+	// or a trailing "/", which a redirect strips. No id is any of these, so
+	// refuse the request before it is sent. The one path that ends in "/" on
+	// purpose is POST resource/, and no POST ends in an id.
+	segs := strings.Split(strings.TrimPrefix(req.path, "/"), "/")
+	for i, s := range segs {
+		last := i == len(segs)-1
+		if s == "." || s == ".." || (s == "" && (!last || req.method != http.MethodPost)) {
+			return nil, fmt.Errorf("webtor: %s %s: an id is empty, \".\" or \"..\"", req.method, req.path)
+		}
+	}
+
+	// req.path is already escaped (url.PathEscape on ids): keep it as the
+	// raw path, or u.String() would escape its "%" a second time.
 	u := *c.backend.BaseURL()
-	u.Path = u.Path + "/" + strings.TrimPrefix(req.path, "/")
+	u.RawPath = u.EscapedPath() + "/" + strings.TrimPrefix(req.path, "/")
+	p, err := url.PathUnescape(u.RawPath)
+	if err != nil {
+		return nil, fmt.Errorf("webtor: building request path: %w", err)
+	}
+	u.Path = p
 	if len(req.query) > 0 {
 		u.RawQuery = req.query.Encode()
 	}
