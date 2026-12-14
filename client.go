@@ -115,8 +115,15 @@ func (c *Client) doRaw(ctx context.Context, req apiRequest) ([]byte, error) {
 		defer cancel()
 	}
 
+	// req.path is already escaped (url.PathEscape on ids): keep it as the
+	// raw path, or u.String() would escape its "%" a second time.
 	u := *c.backend.BaseURL()
-	u.Path = u.Path + "/" + strings.TrimPrefix(req.path, "/")
+	u.RawPath = u.EscapedPath() + "/" + strings.TrimPrefix(req.path, "/")
+	p, err := url.PathUnescape(u.RawPath)
+	if err != nil {
+		return nil, fmt.Errorf("webtor: building request path: %w", err)
+	}
+	u.Path = p
 	if len(req.query) > 0 {
 		u.RawQuery = req.query.Encode()
 	}

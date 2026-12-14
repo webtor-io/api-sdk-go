@@ -61,7 +61,8 @@ type LibraryListOptions struct {
 	// Collection narrows any Type to the items of one of the account's
 	// collections (its id); with it, LibrarySortRecent orders by when an item
 	// was put in the collection. An id that is not one of the account's
-	// collections is a not_found error.
+	// collections is a not_found error, as is any id on a server that
+	// predates collections.
 	Collection string
 	// Limit is the page size; 0 keeps the server default (100, max 1000).
 	Limit  int
@@ -97,6 +98,12 @@ func (c *Client) LibraryList(ctx context.Context, o LibraryListOptions) (*Librar
 	var out LibraryListResponse
 	if err := c.do(ctx, apiRequest{method: http.MethodGet, path: "library", query: q}, &out); err != nil {
 		return nil, err
+	}
+	// A server without collections ignores collection= and lists the whole
+	// library; only the echo tells the two apart.
+	if o.Collection != "" && out.Collection == "" {
+		return nil, &Error{HTTPStatus: http.StatusOK, Code: CodeNotFound,
+			Message: "this server does not filter the library by collection"}
 	}
 	return &out, nil
 }

@@ -145,25 +145,32 @@ func TestCollectionRemoveNotFound(t *testing.T) {
 	}
 }
 
-// An id with a slash stays one path segment: "../library/<hash>" must not
-// reach DELETE /library/<hash> through a normalizing proxy.
+// An id with a slash stays one path segment, escaped once: the server
+// unescapes a segment once, so "../library/<hash>" reaches it as that id, and
+// a twice-escaped one would reach it as "..%2Flibrary%2F<hash>".
 func TestCollectionIDsArePathEscaped(t *testing.T) {
 	const evil = "../library/" + itemHash
-	var seen []seenRequest
-	c := newTestClient(t, replying(200, `{}`, &seen), webUIAt("k"))
+	const seg = "..%2Flibrary%2F" + itemHash
+	var raw []string
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw = append(raw, r.Method+" "+r.URL.EscapedPath())
+		_, _ = w.Write([]byte(`{}`))
+	}), func(base string) (Backend, error) { return WebUI("k", WithWebUIBaseURL(base+"/v1")) })
 	ctx := context.Background()
 	_, _ = c.CollectionRename(ctx, evil, "x")
 	_ = c.CollectionDelete(ctx, evil)
 	_, _ = c.CollectionAdd(ctx, evil, itemHash)
 	_ = c.CollectionRemove(ctx, evil, itemHash)
 	_ = c.CollectionRemove(ctx, kidsID, evil)
-	if len(seen) != 5 {
-		t.Fatalf("requests = %d, want 5", len(seen))
+	want := []string{
+		"PATCH /v1/collections/" + seg,
+		"DELETE /v1/collections/" + seg,
+		"POST /v1/collections/" + seg + "/items",
+		"DELETE /v1/collections/" + seg + "/items/" + itemHash,
+		"DELETE /v1/collections/" + kidsID + "/items/" + seg,
 	}
-	for _, r := range seen {
-		if strings.Contains(r.path, "/library/") {
-			t.Errorf("%s %s: id escaped its path segment", r.method, r.path)
-		}
+	if strings.Join(raw, "\n") != strings.Join(want, "\n") {
+		t.Errorf("requests:\n%s\nwant:\n%s", strings.Join(raw, "\n"), strings.Join(want, "\n"))
 	}
 }
 
@@ -191,6 +198,18 @@ func TestLibraryListCollection(t *testing.T) {
 	}
 	if _, ok := query[1]["collection"]; ok {
 		t.Errorf("collection sent without a filter: %v", query[1])
+	}
+}
+
+// A server without collections ignores collection= and answers with the
+// whole library; without the echo that is not_found, not every item.
+func TestLibraryListCollectionOlderServer(t *testing.T) {
+	var seen []seenRequest
+	h := replying(200, `{"items":[{"resource_id":"`+itemHash+`","name":"movie.mkv"}],"items_count":1,"limit":100,"offset":0,"type":"all","sort":"recent"}`, &seen)
+	c := newTestClient(t, h, webUIAt("k"))
+	resp, err := c.LibraryList(context.Background(), LibraryListOptions{Collection: kidsID})
+	if !IsNotFound(err) || resp != nil {
+		t.Errorf("resp = %+v, err = %v; want not_found", resp, err)
 	}
 }
 
