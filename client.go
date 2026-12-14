@@ -117,11 +117,14 @@ func (c *Client) doRaw(ctx context.Context, req apiRequest) ([]byte, error) {
 
 	// url.PathEscape leaves "." and ".." as they are, and a proxy that
 	// resolves dot segments would turn DELETE collections/C/items/.. into
-	// DELETE collections/C; an empty id makes "//", which a proxy may merge.
-	// No id is any of these, so refuse the request before it is sent.
+	// DELETE collections/C; an empty id makes "//", which a proxy may merge,
+	// or a trailing "/", which a redirect strips. No id is any of these, so
+	// refuse the request before it is sent. The one path that ends in "/" on
+	// purpose is POST resource/, and no POST ends in an id.
 	segs := strings.Split(strings.TrimPrefix(req.path, "/"), "/")
 	for i, s := range segs {
-		if s == "." || s == ".." || (s == "" && i < len(segs)-1) {
+		last := i == len(segs)-1
+		if s == "." || s == ".." || (s == "" && (!last || req.method != http.MethodPost)) {
 			return nil, fmt.Errorf("webtor: %s %s: an id is empty, \".\" or \"..\"", req.method, req.path)
 		}
 	}

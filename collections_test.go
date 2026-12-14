@@ -165,6 +165,10 @@ func TestDotAndEmptyIDsAreRefused(t *testing.T) {
 		"add to ''":     func() error { _, err := c.CollectionAdd(ctx, "", itemHash); return err },
 		"delete ..":     func() error { return c.CollectionDelete(ctx, "..") },
 		"library rm ..": func() error { return c.LibraryRemove(ctx, "..") },
+		"library rm ''": func() error { return c.LibraryRemove(ctx, "") },
+		"delete ''":     func() error { return c.CollectionDelete(ctx, "") },
+		"remove ''":     func() error { return c.CollectionRemove(ctx, kidsID, "") },
+		"rename ''":     func() error { _, err := c.CollectionRename(ctx, "", "x"); return err },
 	} {
 		if err := call(); err == nil {
 			t.Errorf("%s: no error", name)
